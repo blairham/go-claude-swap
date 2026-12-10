@@ -198,12 +198,17 @@ func SwitchToFrom(selector string, force bool, origin Origin) (*Result, error) {
 	return performSwitch(seq, target, force, origin)
 }
 
-// Rotate advances to the next switchable account in sequence order.
+// Rotate advances to the next switchable account in sequence order,
+// recording it as a rotation from the CLI.
 func Rotate() (*Result, error) {
+	return RotateFrom(Origin{Trigger: "rotate", Source: "cli"})
+}
+
+// RotateFrom is Rotate with an explicit origin for the history record.
+func RotateFrom(origin Origin) (*Result, error) {
 	if err := refuseSessionShell(); err != nil {
 		return nil, err
 	}
-	origin := Origin{Trigger: "rotate", Source: "cli"}
 	seq, err := account.Load()
 	if err != nil {
 		return nil, err

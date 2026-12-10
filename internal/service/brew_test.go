@@ -245,3 +245,46 @@ func TestUninstallOwnNotesRemainingBrewService(t *testing.T) {
 		}
 	}
 }
+
+// Another binary hosting the engine installs itself under its own label and
+// argv; cswap's own definition is left alone.
+func TestInstallSpecUsesItsOwnLabelAndArgs(t *testing.T) {
+	for _, platform := range []string{"darwin", "linux"} {
+		t.Run(platform, func(t *testing.T) {
+			h := newFakeHost(t, platform)
+			h.replies["launchctl bootstrap "+domainTarget()+" "+
+				filepath.Join(h.home, "Library", "LaunchAgents", "com.example.sb.plist")] = ""
+			h.replies["systemctl --user daemon-reload"] = ""
+			h.replies["systemctl --user enable --now sb.service"] = ""
+			spec := Spec{
+				Label: "com.example.sb", Unit: "sb.service", Description: "sb",
+				Args: []string{"/opt/sb", "serve", "--owner"}, LogPath: filepath.Join(h.home, "sb.log"),
+			}
+			if _, err := InstallSpec(spec); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(h.home, ".config", "systemd", "user", "sb.service")
+			if platform == "darwin" {
+				path = filepath.Join(h.home, "Library", "LaunchAgents", "com.example.sb.plist")
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"/opt/sb", "serve", "--owner"} {
+				if !strings.Contains(string(raw), want) {
+					t.Errorf("definition lacks %q:\n%s", want, raw)
+				}
+			}
+			if strings.Contains(string(raw), " auto") || strings.Contains(string(raw), "<string>auto</string>") {
+				t.Errorf("custom spec still runs `auto`:\n%s", raw)
+			}
+			if ownInstalled(Spec{Label: Label, Unit: unitName}) {
+				t.Error("installing a custom spec wrote cswap's own definition")
+			}
+			if _, err := InstallSpec(Spec{Label: "x", Unit: "x"}); err == nil {
+				t.Error("a spec with no argv was accepted")
+			}
+		})
+	}
+}

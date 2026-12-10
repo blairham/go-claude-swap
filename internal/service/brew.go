@@ -78,7 +78,7 @@ func detectBrewLaunchd() brewService {
 
 func detectBrewSystemd() brewService {
 	b := brewService{Name: brewSystemdUnit}
-	path := filepath.Join(filepath.Dir(unitPath()), brewSystemdUnit)
+	path := filepath.Join(filepath.Dir(unitPath(unitName)), brewSystemdUnit)
 	out, _ := run("systemctl", "--user", "is-active", brewSystemdUnit)
 	state := strings.TrimSpace(string(out))
 	if _, err := os.Stat(path); err == nil {

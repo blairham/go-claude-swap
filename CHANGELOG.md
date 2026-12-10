@@ -14,6 +14,18 @@ release-please writes each section from the Conventional Commit titles of
 the pull requests it carries (see CONTRIBUTING.md); edit a title, not this
 file.
 
+## [0.7.0](https://github.com/blairham/go-claude-swap/compare/v0.6.0...v0.7.0) (2026-12-10)
+
+
+### Added
+
+* expose account management as a library in pkg/swap ([#146](https://github.com/blairham/go-claude-swap/issues/146)) ([69e02a3](https://github.com/blairham/go-claude-swap/commit/69e02a342210a5a1a1c60264ddd7b9f414fab66b))
+
+
+### Fixed
+
+* a hand-edited sequence.json key that only reads as a slot number, such as "00" or "+1", no longer resolves to a slot, so cswap remove cannot crash on it or remove another account's slot ([#65](https://github.com/blairham/go-claude-swap/issues/65)) ([b53a7d5](https://github.com/blairham/go-claude-swap/commit/b53a7d5162d57b2c6a35a8809a6ef4b7f345fb67))
+
 ## [0.6.0] - 2026-10-15
 
 ### Added

@@ -9,24 +9,13 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/paths"
-	"github.com/blairham/go-claude-swap/internal/service"
-	"github.com/blairham/go-claude-swap/pkg/swapapi"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // probeControl asks the control socket whether a live `cswap auto` loop is
 // serving it. A variable so tests need no real socket.
-var probeControl = func() (*swapapi.GetStatusResponse, bool) {
-	return swapapi.Probe(time.Second)
-}
-
-// wakeEngine tells a running `cswap auto` loop that the roster changed, so
-// an account that just became usable is considered now rather than after the
-// loop's current sleep — which can be an hour when every account is
-// exhausted. Silent when no loop is running. A variable so tests need no
-// real socket.
-var wakeEngine = func() {
-	swapapi.Wake(time.Second)
+var probeControl = func() (*swap.ControlStatus, bool) {
+	return swap.ProbeControl(time.Second)
 }
 
 // controlSocketLine reports whether a loop answers on the control socket —
@@ -34,11 +23,11 @@ var wakeEngine = func() {
 func controlSocketLine() string {
 	st, ok := probeControl()
 	if !ok {
-		return "Control socket " + paths.SocketPath() + ": no answer (no cswap auto loop is serving it)"
+		return "Control socket " + swap.ControlSocketPath() + ": no answer (no cswap auto loop is serving it)"
 	}
 	line := fmt.Sprintf(
 		"Control socket %s: answering (cswap %s, strategy %s",
-		paths.SocketPath(),
+		swap.ControlSocketPath(),
 		st.GetVersion(),
 		st.GetStrategy(),
 	)
@@ -100,11 +89,11 @@ func (c *ServiceCommand) Run(args []string) int {
 	var err error
 	switch action {
 	case "install":
-		msg, err = service.Install(extra)
+		msg, err = swap.InstallDefaultService(extra)
 	case "uninstall":
-		msg, err = service.Uninstall()
+		msg, err = swap.UninstallService(swap.DefaultServiceSpec("", nil))
 	case "status":
-		msg, err = service.Status()
+		msg, err = swap.ServiceStatus(swap.DefaultServiceSpec("", nil))
 		if err == nil {
 			msg += "\n" + controlSocketLine()
 		}

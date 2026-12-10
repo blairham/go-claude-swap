@@ -4,16 +4,14 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
-	"net/http"
 	"os/exec"
 	"runtime"
-	"time"
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/oauth"
-	"github.com/blairham/go-claude-swap/internal/switcher"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // LoginCommand re-authenticates an account (or adds a new one) via the
@@ -67,59 +65,16 @@ func (c *LoginCommand) Run(args []string) int {
 		selector = remaining[0]
 	}
 
-	pkce, err := oauth.NewPKCE()
+	res, err := swap.Login(
+		context.Background(),
+		selector,
+		&cliLoginUI{ui: c.UI, noBrowser: opts.NoBrowser},
+		swap.LoginOptions{},
+	)
 	if err != nil {
 		c.UI.Error("Error: " + err.Error())
 		return 1
 	}
-	loginURL := pkce.AuthorizeRequestURL()
-
-	c.UI.Output("Log in on Claude's login page, then paste the code it shows you here.")
-	if selector != "" {
-		c.UI.Output(fmt.Sprintf("Make sure to log in as the account for %q.", selector))
-	}
-	c.UI.Output("")
-	c.UI.Output("  " + loginURL)
-	c.UI.Output("")
-	if !opts.NoBrowser {
-		openBrowser(loginURL)
-	}
-
-	pasted, err := c.UI.Ask("Authorization code:")
-	if err != nil {
-		c.UI.Error("Error: " + err.Error())
-		return 1
-	}
-
-	outcome := oauth.ExchangeCode(http.DefaultClient, pasted, pkce, time.Now)
-	switch outcome.Err {
-	case oauth.ErrNone:
-	case oauth.ErrStateMismatch:
-		c.UI.Error(
-			"Error: the pasted code does not belong to this login attempt — run 'cswap login' again and paste the fresh code",
-		)
-		return 1
-	case oauth.ErrTransient:
-		c.UI.Error("Error: the token exchange failed (network problem or expired code) — try again")
-		return 1
-	default:
-		c.UI.Error(fmt.Sprintf("Error: the token endpoint rejected the code (%s)", outcome.Err))
-		return 1
-	}
-
-	raw, err := oauth.MarshalBlob(outcome.Blob)
-	if err != nil {
-		c.UI.Error("Error: " + err.Error())
-		return 1
-	}
-	res, err := switcher.StoreLogin(selector, string(raw), outcome.Identity)
-	if err != nil {
-		c.UI.Error("Error: " + err.Error())
-		return 1
-	}
-	// A new account, or a relogin that revives a credential-dead one, is a
-	// candidate the running loop should see now.
-	wakeEngine()
 
 	if res.Created {
 		c.UI.Output(fmt.Sprintf("Added Account-%d (%s)", res.Slot, res.Email))
@@ -133,6 +88,28 @@ func (c *LoginCommand) Run(args []string) int {
 		c.UI.Output(fmt.Sprintf("Run 'cswap switch %d' to make it the active account.", res.Slot))
 	}
 	return 0
+}
+
+// cliLoginUI shows the authorize URL in the terminal (opening a browser
+// unless told not to) and reads the pasted code from it.
+type cliLoginUI struct {
+	ui        cli.Ui
+	noBrowser bool
+}
+
+// PromptCode implements swap.LoginUI.
+func (l *cliLoginUI) PromptCode(_ context.Context, p swap.LoginPrompt) (string, error) {
+	l.ui.Output("Log in on Claude's login page, then paste the code it shows you here.")
+	if p.Selector != "" {
+		l.ui.Output(fmt.Sprintf("Make sure to log in as the account for %q.", p.Selector))
+	}
+	l.ui.Output("")
+	l.ui.Output("  " + p.URL)
+	l.ui.Output("")
+	if !l.noBrowser {
+		openBrowser(p.URL)
+	}
+	return l.ui.Ask("Authorization code:")
 }
 
 // openBrowser is best-effort: the URL is already printed for manual use.

@@ -13,7 +13,7 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/switcher"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // AddTokenCommand registers a setup-token or managed API key as an account.
@@ -85,11 +85,10 @@ func (c *AddTokenCommand) Run(args []string) int {
 	if err != nil {
 		return fail(err)
 	}
-	res, err := switcher.AddToken(token, opts.Email, opts.Slot)
+	res, err := swap.AddToken(token, swap.AddTokenOptions{Slot: opts.Slot, Email: opts.Email})
 	if err != nil {
 		return fail(err)
 	}
-	wakeEngine()
 
 	kind := "setup-token"
 	if res.APIKey {

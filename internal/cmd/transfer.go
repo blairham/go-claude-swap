@@ -8,7 +8,7 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/switcher"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // ExportCommand writes accounts to a portable file.
@@ -53,7 +53,7 @@ func (c *ExportCommand) Run(args []string) int {
 		c.UI.Error("Usage: cswap export <path|->")
 		return 1
 	}
-	n, err := switcher.Export(remaining[0], Version, opts.Full, opts.Account)
+	n, err := swap.Export(remaining[0], swap.ExportOptions{Account: opts.Account, Full: opts.Full, Version: Version})
 	if err != nil {
 		c.UI.Error("Error: " + err.Error())
 		return 1
@@ -100,7 +100,7 @@ func (c *ImportCommand) Run(args []string) int {
 		c.UI.Error("Usage: cswap import <path>")
 		return 1
 	}
-	res, err := switcher.Import(remaining[0], opts.Force)
+	res, err := swap.Import(remaining[0], swap.ImportOptions{Force: opts.Force})
 	if err != nil {
 		c.UI.Error("Error: " + err.Error())
 		return 1
@@ -109,9 +109,6 @@ func (c *ImportCommand) Run(args []string) int {
 		c.UI.Warn(w)
 	}
 	c.UI.Output(fmt.Sprintf("Imported %d, overwrote %d, skipped %d", res.Imported, res.Overwritten, res.Skipped))
-	if res.Imported+res.Overwritten > 0 {
-		wakeEngine()
-	}
 	return 0
 }
 
@@ -150,14 +147,14 @@ func (c *UnclaimedCommand) Run(args []string) int {
 		return code
 	}
 	if opts.Purge != "" {
-		if err := switcher.PurgeUnclaimed(opts.Purge); err != nil {
+		if err := swap.PurgeUnclaimed(opts.Purge); err != nil {
 			c.UI.Error("Error: " + err.Error())
 			return 1
 		}
 		c.UI.Output("Purged " + opts.Purge)
 		return 0
 	}
-	entries, err := switcher.ListUnclaimed()
+	entries, err := swap.ListUnclaimed()
 	if err != nil {
 		c.UI.Error("Error: " + err.Error())
 		return 1

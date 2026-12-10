@@ -13,8 +13,8 @@ import (
 	"github.com/hashicorp/cli"
 	flags "github.com/jessevdk/go-flags"
 
-	"github.com/blairham/go-claude-swap/internal/switcher"
 	"github.com/blairham/go-claude-swap/internal/usage"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // SchemaVersion of --json output envelopes.
@@ -75,17 +75,17 @@ func orgTag(orgName string) string {
 }
 
 // sentinelNote maps a usage status to the human explanation shown in list.
-func sentinelNote(s switcher.UsageStatus) string {
+func sentinelNote(s swap.UsageStatus) string {
 	switch s {
-	case switcher.StatusTokenExpired:
+	case swap.StatusTokenExpired:
 		return "token expired — refresh deferred this pass; retries automatically"
-	case switcher.StatusAPIKey:
+	case swap.StatusAPIKey:
 		return "API key (no quota)"
-	case switcher.StatusKeychainUnavailable:
+	case swap.StatusKeychainUnavailable:
 		return "keychain unavailable"
-	case switcher.StatusReloginRequired:
+	case swap.StatusReloginRequired:
 		return "re-login needed — run 'cswap add' while logged in as this account"
-	case switcher.StatusNoCredentials:
+	case swap.StatusNoCredentials:
 		return "no stored credentials — re-add with 'cswap add'"
 	default:
 		return ""
@@ -220,5 +220,13 @@ func accountRefJSON(slot int, email string) map[string]any {
 	if slot == 0 && email == "" {
 		return nil
 	}
-	return map[string]any{"number": slot, "email": email}
+	return map[string]any{keyNumber: slot, keyEmail: email}
 }
+
+// JSON keys shared by several commands' --json output.
+const (
+	keyPath    = "path"
+	keyEmail   = "email"
+	keyNumber  = "number"
+	keyOrgUUID = "organizationUuid"
+)

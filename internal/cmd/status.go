@@ -9,10 +9,7 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/account"
-	"github.com/blairham/go-claude-swap/internal/claudecfg"
-	"github.com/blairham/go-claude-swap/internal/settings"
-	"github.com/blairham/go-claude-swap/internal/switcher"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // StatusCommand shows the current account and its usage.
@@ -49,7 +46,7 @@ func (c *StatusCommand) Run(args []string) int {
 		return code
 	}
 
-	seq, err := account.Load()
+	info, err := swap.Status(swap.UsageOptions{})
 	if err != nil {
 		if opts.JSON {
 			return jsonError(c.UI, "ConfigError", err)
@@ -58,43 +55,31 @@ func (c *StatusCommand) Run(args []string) int {
 		return 1
 	}
 
-	id, _ := claudecfg.ReadIdentity()
-	if id == nil {
+	if info.Identity == nil {
 		if opts.JSON {
 			return printJSON(c.UI, map[string]any{"active": nil})
 		}
 		c.UI.Output("Status: No active Claude account")
 		return 0
 	}
-	slot := seq.FindByIdentity(id.Email, id.OrganizationUUID)
-	if slot == 0 {
+	if !info.Managed {
 		if opts.JSON {
 			return printJSON(c.UI, map[string]any{
-				"active": map[string]any{"email": id.Email, "managed": false},
+				"active": map[string]any{keyEmail: info.Identity.Email, "managed": false},
 			})
 		}
-		c.UI.Output(fmt.Sprintf("Status: %s (not managed)", id.Email))
+		c.UI.Output(fmt.Sprintf("Status: %s (not managed)", info.Identity.Email))
 		return 0
 	}
 
-	col := &switcher.Collector{Models: settings.Load().ResolvedModels()}
-	snaps := col.Collect(seq)
 	now := time.Now()
-	var snap *switcher.Snapshot
-	for i := range snaps {
-		if snaps[i].Slot == slot {
-			snap = &snaps[i]
-			break
-		}
-	}
-
-	a := seq.Get(slot)
+	slot, a, snap := info.Slot, info.Account, info.Snapshot
 	if opts.JSON {
 		active := map[string]any{
-			"number":           slot,
-			"email":            a.Email,
+			keyNumber:          slot,
+			keyEmail:           a.Email,
 			"organizationName": a.OrganizationName,
-			"organizationUuid": a.OrganizationUUID,
+			keyOrgUUID:         a.OrganizationUUID,
 			"isOrganization":   a.OrganizationUUID != "",
 			"managed":          true,
 		}
@@ -107,14 +92,14 @@ func (c *StatusCommand) Run(args []string) int {
 		}
 		return printJSON(c.UI, map[string]any{
 			"active":               active,
-			"totalManagedAccounts": len(seq.Accounts),
+			"totalManagedAccounts": info.TotalManaged,
 		})
 	}
 
 	c.UI.Output(
 		fmt.Sprintf("Status: Account-%d (%s %s)", slot, accountLabel(a.Alias, a.Email), orgTag(a.OrganizationName)),
 	)
-	c.UI.Output(fmt.Sprintf("  Total managed accounts: %d", len(seq.Accounts)))
+	c.UI.Output(fmt.Sprintf("  Total managed accounts: %d", info.TotalManaged))
 	if snap != nil && snap.Usage != nil {
 		for _, l := range usageLines(snap.Usage, now) {
 			c.UI.Output(l)

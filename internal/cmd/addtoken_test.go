@@ -16,6 +16,7 @@ import (
 
 	"github.com/blairham/go-claude-swap/internal/credentials"
 	"github.com/blairham/go-claude-swap/internal/switcher"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 func cmdEnv(t *testing.T) {
@@ -27,9 +28,7 @@ func cmdEnv(t *testing.T) {
 	t.Setenv("CSWAP_DISABLE_KEYCHAIN", "1")
 	os.MkdirAll(filepath.Join(home, ".claude"), 0o700)
 	// Never reach for a control socket, even the temp HOME's.
-	old := wakeEngine
-	wakeEngine = func() {}
-	t.Cleanup(func() { wakeEngine = old })
+	t.Cleanup(swap.SetWaker(func() {}))
 	// Never reach the real token endpoint: `cswap run` spends a refresh
 	// before seeding a profile, and these fixtures' tokens are fake.
 	prevClient := switcher.RefreshClient

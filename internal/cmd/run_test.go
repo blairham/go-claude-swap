@@ -20,27 +20,34 @@ import (
 )
 
 type launched struct {
-	bin  string
-	args []string
-	env  []string
+	claude string // the stand-in claude on PATH
+	bin    string
+	args   []string
+	env    []string
 }
 
 // stubLaunch replaces exec and PATH lookup so no real claude ever runs.
 func stubLaunch(t *testing.T) *launched {
 	t.Helper()
 	got := &launched{}
-	prevL, prevP, prevProbe := launchClaude, lookPath, session.Probe
+	prevL, prevProbe := launchClaude, session.Probe
 	launchClaude = func(bin string, args, env []string) (int, error) {
 		got.bin, got.args, got.env = bin, args, env
 		return 0, nil
 	}
-	lookPath = func(string) (string, error) { return "/fake/claude", nil }
+	// A stand-in claude on PATH: it is found, never run.
+	bin := t.TempDir()
+	got.claude = filepath.Join(bin, "claude")
+	if err := os.WriteFile(got.claude, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
 	session.Probe = func(dir string) (session.Verdict, session.Status) {
 		in := session.ReadCredentials(dir) != ""
 		email, _, _ := session.Identity(dir)
 		return session.Valid, session.Status{LoggedIn: &in, AuthMethod: "claude.ai", Email: email}
 	}
-	t.Cleanup(func() { launchClaude, lookPath, session.Probe = prevL, prevP, prevProbe })
+	t.Cleanup(func() { launchClaude, session.Probe = prevL, prevProbe })
 	return got
 }
 
@@ -88,7 +95,7 @@ func TestRunLaunchesSessionProfile(t *testing.T) {
 	if _, ok := envValue(got.env, "ANTHROPIC_API_KEY"); ok {
 		t.Fatal("auth override leaked into the session")
 	}
-	if !slices.Equal(got.args, []string{"--resume", "x"}) || got.bin != "/fake/claude" {
+	if !slices.Equal(got.args, []string{"--resume", "x"}) || got.bin != got.claude {
 		t.Fatalf("launched %s %v", got.bin, got.args)
 	}
 	if !strings.Contains(ui.ErrorWriter.String(), "Ignoring ANTHROPIC_API_KEY") {

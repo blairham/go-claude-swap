@@ -53,6 +53,9 @@ internal/
   switcher/              # Account lifecycle: capture, switch the live credential, roster maintenance
   tui/                   # Bubble Tea dashboard, switch picker, live watch view
   usage/                 # Fetch, normalize, cache usage windows; adaptive poll scheduling
+pkg/swap/                # The supported library surface: every CLI operation (roster, login, switch,
+                         # usage, transfer, mappings, session-mode PrepareRun, history, config,
+                         # the auto-switch engine, service install). internal/cmd is a thin layer on it
 pkg/swapapi/             # gRPC control API served by a running `cswap auto` over a unix socket
 ```
 
@@ -103,6 +106,6 @@ The invariants below are the reason most of this code is shaped the way it is. R
 
 ## Testing
 
-- `go test -race ./...`; fuzz targets cover the files and responses cswap parses (`settings`: `FuzzParseStrict`, `FuzzLoad`; `account`: `FuzzRoster`; `mappings`: `FuzzCovers`, `FuzzMappingsFile`; `usage`: `FuzzParseUsage`), and a finding is committed under `testdata/fuzz/` as a regression case; unit tests cover `account`, `autoswitch`, `cmd` (history, run, add-token), `credentials`, `history`, `logfile`, `mappings`, `notify`, `oauth`, `paths`, `service`, `session`, `settings`, `switcher`, `usage`, and `pkg/swapapi`
+- `go test -race ./...`; fuzz targets cover the files and responses cswap parses (`settings`: `FuzzParseStrict`, `FuzzLoad`; `account`: `FuzzRoster`; `mappings`: `FuzzCovers`, `FuzzMappingsFile`; `usage`: `FuzzParseUsage`), and a finding is committed under `testdata/fuzz/` as a regression case; unit tests cover `account`, `autoswitch`, `cmd` (history, run, add-token), `credentials`, `history`, `logfile`, `mappings`, `notify`, `oauth`, `paths`, `service`, `session`, `settings`, `switcher`, `usage`, `pkg/swap`, and `pkg/swapapi`
 - The TUI and the live Keychain/credential paths are not unit-tested — they need an interactive terminal and a real login
 - Tests must never touch the real backup root, `~/.claude.json`, or the Keychain. The established pattern is `t.TempDir()` plus `t.Setenv` on `HOME` / `XDG_DATA_HOME` / `CLAUDE_CONFIG_DIR`, with every path resolved through `internal/paths` so the redirect takes effect

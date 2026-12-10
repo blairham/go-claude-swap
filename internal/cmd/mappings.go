@@ -5,13 +5,10 @@ package cmd
 
 import (
 	"fmt"
-	"os"
-	"sort"
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/account"
-	"github.com/blairham/go-claude-swap/internal/mappings"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // MapCommand maps a directory to an account, or lists the mappings.
@@ -71,94 +68,78 @@ func (c *MapCommand) Run(args []string) int {
 		return 1
 	}
 
-	seq, err := account.Load()
-	if err != nil {
-		return fail(err)
-	}
-	store := mappings.Open()
-
 	if len(remaining) == 0 {
-		return c.list(store, seq, opts.JSON, fail)
+		return c.list(opts.JSON, fail)
 	}
 
-	slot, err := seq.Resolve(remaining[0])
-	if err != nil {
-		return fail(err)
-	}
-	a := seq.Get(slot)
-	target := "."
+	target := ""
 	if len(remaining) == 2 {
 		target = remaining[1]
 	}
-	if fi, serr := os.Stat(target); serr != nil || !fi.IsDir() {
-		if !opts.JSON {
-			c.UI.Warn(fmt.Sprintf("Warning: %s is not an existing directory (mapping it anyway)", target))
-		}
-	}
-	key, prev, err := store.Set(target, a.Email, a.OrganizationUUID)
+	res, err := swap.Map(remaining[0], target)
 	if err != nil {
 		return fail(err)
 	}
+	if !res.DirExists && !opts.JSON {
+		shown := target
+		if shown == "" {
+			shown = "."
+		}
+		c.UI.Warn(fmt.Sprintf("Warning: %s is not an existing directory (mapping it anyway)", shown))
+	}
 	if opts.JSON {
 		doc := map[string]any{
-			"path":    key,
-			"account": accountRefJSON(slot, a.Email),
+			keyPath:   res.Path,
+			"account": accountRefJSON(res.Account.Slot, res.Account.Email),
 		}
-		if prev != nil {
-			doc["previous"] = map[string]any{"email": prev.Email, "organizationUuid": prev.OrganizationUUID}
+		if prev := res.Previous; prev != nil {
+			doc["previous"] = map[string]any{keyEmail: prev.Email, keyOrgUUID: prev.OrganizationUUID}
 		}
 		return printJSON(c.UI, doc)
 	}
-	line := fmt.Sprintf("Mapped %s → Account-%d (%s)", key, slot, a.Email)
-	if prev != nil && prev.Email != a.Email {
+	line := fmt.Sprintf("Mapped %s → Account-%d (%s)", res.Path, res.Account.Slot, res.Account.Email)
+	if prev := res.Previous; prev != nil && prev.Email != res.Account.Email {
 		line += fmt.Sprintf(" (was %s)", prev.Email)
 	}
 	c.UI.Output(line)
 	return 0
 }
 
-func (c *MapCommand) list(store *mappings.Store, seq *account.Sequence, asJSON bool, fail func(error) int) int {
-	all, err := store.All()
+func (c *MapCommand) list(asJSON bool, fail func(error) int) int {
+	all, err := swap.Mappings()
 	if err != nil {
 		return fail(err)
 	}
-	keys := make([]string, 0, len(all))
-	for k := range all {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
 
 	if asJSON {
-		rows := make([]map[string]any, 0, len(keys))
-		for _, k := range keys {
-			e := all[k]
+		rows := make([]map[string]any, 0, len(all))
+		for _, m := range all {
 			row := map[string]any{
-				"path":             k,
-				"email":            e.Email,
-				"organizationUuid": e.OrganizationUUID,
-				"added":            e.Added,
-				"number":           nil,
+				keyPath:    m.Path,
+				keyEmail:   m.Email,
+				keyOrgUUID: m.OrganizationUUID,
+				"added":    m.Added,
+				keyNumber:  nil,
 			}
-			if slot := seq.FindByIdentity(e.Email, e.OrganizationUUID); slot != 0 {
-				row["number"] = slot
+			if m.Slot != 0 {
+				row["number"] = m.Slot
 			}
 			rows = append(rows, row)
 		}
 		return printJSON(c.UI, map[string]any{"mappings": rows})
 	}
 
-	if len(keys) == 0 {
+	if len(all) == 0 {
 		c.UI.Output("No directory mappings yet.")
 		c.UI.Output("Map one with: cswap map <number|alias|email> [path]")
 		return 0
 	}
 	c.UI.Output("Directory mappings:")
-	for _, k := range keys {
-		e := all[k]
-		if slot := seq.FindByIdentity(e.Email, e.OrganizationUUID); slot != 0 {
-			c.UI.Output(fmt.Sprintf("  %s → %d: %s %s", k, slot, e.Email, orgTag(seq.Get(slot).OrganizationName)))
+	for _, m := range all {
+		if m.Slot != 0 {
+			c.UI.Output(fmt.Sprintf("  %s → %d: %s %s", m.Path, m.Slot, m.Email, orgTag(m.OrganizationName)))
 		} else {
-			c.UI.Output(fmt.Sprintf("  %s → %s (account removed)", k, e.Email))
+			c.UI.Output(fmt.Sprintf("  %s → %s (account removed)", m.Path, m.Email))
 		}
 	}
 	return 0
@@ -202,7 +183,7 @@ func (c *UnmapCommand) Run(args []string) int {
 	if len(remaining) == 1 {
 		target = remaining[0]
 	}
-	key, removed, err := mappings.Open().Remove(target)
+	key, removed, err := swap.Unmap(target)
 	if err != nil {
 		if opts.JSON {
 			return jsonError(c.UI, "MappingError", err)
@@ -211,7 +192,7 @@ func (c *UnmapCommand) Run(args []string) int {
 		return 1
 	}
 	if opts.JSON {
-		return printJSON(c.UI, map[string]any{"path": key, "removed": removed})
+		return printJSON(c.UI, map[string]any{keyPath: key, "removed": removed})
 	}
 	if removed {
 		c.UI.Output("Unmapped " + key)

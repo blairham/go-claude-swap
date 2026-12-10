@@ -12,8 +12,7 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/history"
-	"github.com/blairham/go-claude-swap/internal/paths"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // HistoryCommand shows the recorded switch history.
@@ -89,17 +88,17 @@ func (c *HistoryCommand) Run(args []string) int {
 		}
 	}
 
-	recs, err := history.Query(since, opts.Limit)
+	recs, err := swap.History(swap.HistoryQuery{Since: since, Limit: opts.Limit})
 	if err != nil {
 		return fail("HistoryError", err)
 	}
 
 	if opts.JSON {
 		if recs == nil {
-			recs = []history.Record{}
+			recs = []swap.HistoryRecord{}
 		}
 		return printJSON(c.UI, map[string]any{
-			"path":     paths.HistoryPath(),
+			keyPath:    swap.HistoryPath(),
 			"count":    len(recs),
 			"switches": recs,
 		})
@@ -116,7 +115,7 @@ func (c *HistoryCommand) Run(args []string) int {
 }
 
 // humanRecord renders one record as a single line in local time.
-func humanRecord(r history.Record) string {
+func humanRecord(r swap.HistoryRecord) string {
 	when := r.TS
 	if t := r.Time(); !t.IsZero() {
 		when = t.Local().Format("2006-01-02 15:04")

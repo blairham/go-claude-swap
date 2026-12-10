@@ -4,26 +4,20 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/session"
-	"github.com/blairham/go-claude-swap/internal/switcher"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // launchClaude hands the terminal to claude and returns only on failure
 // (or, on Windows, with claude's exit code). A variable so tests never
 // launch the real claude.
 var launchClaude = execClaude
-
-// lookPath finds claude; a variable for tests.
-var lookPath = exec.LookPath
 
 // RunCommand launches Claude Code as a stored account in this terminal.
 type RunCommand struct {
@@ -103,77 +97,60 @@ func (c *RunCommand) Run(args []string) int {
 		return 1
 	}
 
-	if opts.ShareHistory && runtime.GOOS == "windows" {
+	selector := ""
+	if len(remaining) == 1 {
+		selector = remaining[0]
+	}
+	plan, err := swap.PrepareRun(selector, swap.RunOptions{
+		NoShare:        opts.NoShare,
+		ShareHistory:   opts.ShareHistory,
+		RequireSession: opts.RequireSession,
+		Args:           tail,
+	})
+	switch {
+	case errors.Is(err, swap.ErrShareHistoryUnsupported):
 		c.UI.Error(
 			"Error: --share-history is not supported on Windows yet: sharing uses re-synced copies there, which would fork the history instead of sharing it.",
 		)
 		return 1
-	}
-
-	claude, err := lookPath("claude")
-	if err != nil {
+	case errors.Is(err, swap.ErrClaudeNotFound):
 		c.UI.Error("Error: 'claude' was not found on PATH. Install Claude Code first.")
 		return 1
-	}
-
-	selector := ""
-	if len(remaining) == 1 {
-		selector = remaining[0]
-	} else {
-		cwd, _ := os.Getwd()
-		slot, email, merr := switcher.SlotForDirectory(cwd)
-		switch {
-		case merr != nil:
-			c.UI.Error("Error: " + merr.Error())
-			return 1
-		case slot != 0:
-			selector = fmt.Sprint(slot)
-		case email != "":
-			c.UI.Warn(fmt.Sprintf("Mapped account %s no longer exists — launching the default account.", email))
-			return c.launch(claude, tail, os.Environ())
-		default:
-			c.UI.Output(fmt.Sprintf("No account mapped for %s — launching the default account.", cwd))
-			return c.launch(claude, tail, os.Environ())
-		}
-	}
-
-	plan, err := switcher.PrepareSession(selector, switcher.SessionOptions{
-		Share:          !opts.NoShare,
-		ShareHistory:   opts.ShareHistory,
-		RequireSession: opts.RequireSession,
-	})
-	if err != nil {
+	case err != nil:
 		c.UI.Error("Error: " + err.Error())
 		return 1
+	}
+
+	switch {
+	case plan.MissingMappedEmail != "":
+		c.UI.Warn(fmt.Sprintf("Mapped account %s no longer exists — launching the default account.", plan.MissingMappedEmail))
+		return c.launch(plan)
+	case plan.Unmapped:
+		c.UI.Output(fmt.Sprintf("No account mapped for %s — launching the default account.", plan.Dir))
+		return c.launch(plan)
 	}
 	for _, n := range plan.Notes {
 		c.UI.Warn(n)
 	}
-	if plan.Direct {
-		return c.launch(claude, tail, os.Environ())
+	if !plan.Session {
+		return c.launch(plan)
 	}
-
-	var scrubbed []string
-	for _, v := range session.AuthOverrideEnv {
-		if os.Getenv(v) != "" {
-			scrubbed = append(scrubbed, v)
-		}
-	}
-	if len(scrubbed) > 0 {
+	if len(plan.Scrubbed) > 0 {
 		c.UI.Warn(
 			fmt.Sprintf(
 				"Ignoring %s for this session — it would override the selected account inside Claude Code.",
-				strings.Join(scrubbed, ", "),
+				strings.Join(plan.Scrubbed, ", "),
 			),
 		)
 	}
-	c.UI.Output(fmt.Sprintf("Launching Account-%d (%s) [session mode]", plan.Slot, plan.Email))
-	env := append(session.ScrubbedEnv(os.Environ()), "CLAUDE_CONFIG_DIR="+plan.Dir)
-	return c.launch(claude, tail, env)
+	c.UI.Output(fmt.Sprintf("Launching Account-%d (%s) [session mode]", plan.Account.Slot, plan.Account.Email))
+	return c.launch(plan)
 }
 
-func (c *RunCommand) launch(claude string, args, env []string) int {
-	code, err := launchClaude(claude, args, env)
+// launch hands the terminal to the planned claude. The plan's Dir is the
+// current directory, so there is nothing to chdir to.
+func (c *RunCommand) launch(plan *swap.RunPlan) int {
+	code, err := launchClaude(plan.Path, plan.Argv[1:], plan.Env)
 	if err != nil {
 		c.UI.Error("Error: launching claude: " + err.Error())
 		return 1

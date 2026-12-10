@@ -8,8 +8,7 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/paths"
-	"github.com/blairham/go-claude-swap/internal/settings"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // ConfigCommand manages cswap settings.
@@ -54,33 +53,29 @@ func (c *ConfigCommand) Run(args []string) int {
 	if len(remaining) > 0 {
 		action = remaining[0]
 	}
-	s := settings.Load()
 
 	switch action {
 	case "list":
+		all := swap.ConfigList()
 		if opts.JSON {
 			rows := []map[string]any{}
-			for _, spec := range settings.Registry {
-				rows = append(rows, map[string]any{
-					"key":   spec.Key,
-					"value": s.Get(spec.Key),
-					"isSet": s.IsSet(spec.Key),
-				})
+			for _, st := range all {
+				rows = append(rows, map[string]any{"key": st.Key, "value": st.Value, "isSet": st.IsSet})
 			}
-			return printJSON(c.UI, map[string]any{"path": paths.SettingsPath(), "settings": rows})
+			return printJSON(c.UI, map[string]any{keyPath: swap.ConfigPath(), "settings": rows})
 		}
 		width := 0
-		for _, spec := range settings.Registry {
-			if len(spec.Key) > width {
-				width = len(spec.Key)
+		for _, st := range all {
+			if len(st.Key) > width {
+				width = len(st.Key)
 			}
 		}
-		for _, spec := range settings.Registry {
+		for _, st := range all {
 			suffix := ""
-			if !s.IsSet(spec.Key) {
+			if !st.IsSet {
 				suffix = "  (default)"
 			}
-			c.UI.Output(fmt.Sprintf("%-*s  %s%s", width, spec.Key, settings.FormatValue(s.Get(spec.Key)), suffix))
+			c.UI.Output(fmt.Sprintf("%-*s  %s%s", width, st.Key, swap.FormatSettingValue(st.Value), suffix))
 		}
 		return 0
 
@@ -89,11 +84,11 @@ func (c *ConfigCommand) Run(args []string) int {
 			c.UI.Error("Usage: cswap config get <key>")
 			return 1
 		}
-		key := remaining[1]
+		st := swap.ConfigGet(remaining[1])
 		if opts.JSON {
-			return printJSON(c.UI, map[string]any{"key": key, "value": s.Get(key), "isSet": s.IsSet(key)})
+			return printJSON(c.UI, map[string]any{"key": st.Key, "value": st.Value, "isSet": st.IsSet})
 		}
-		c.UI.Output(settings.FormatValue(s.Get(key)))
+		c.UI.Output(swap.FormatSettingValue(st.Value))
 		return 0
 
 	case "set":
@@ -101,17 +96,13 @@ func (c *ConfigCommand) Run(args []string) int {
 			c.UI.Error("Usage: cswap config set <key> <value>")
 			return 1
 		}
-		key, raw := remaining[1], remaining[2]
-		value, err := settings.ParseStrict(key, raw)
+		key := remaining[1]
+		value, err := swap.ConfigSet(key, remaining[2])
 		if err != nil {
 			c.UI.Error("Error: " + err.Error())
 			return 1
 		}
-		if err := settings.SetKey(key, value); err != nil {
-			c.UI.Error("Error: " + err.Error())
-			return 1
-		}
-		c.UI.Output(fmt.Sprintf("%s = %s", key, settings.FormatValue(value)))
+		c.UI.Output(fmt.Sprintf("%s = %s", key, swap.FormatSettingValue(value)))
 		return 0
 
 	case "unset":
@@ -120,7 +111,7 @@ func (c *ConfigCommand) Run(args []string) int {
 			return 1
 		}
 		key := remaining[1]
-		removed, err := settings.UnsetKey(key)
+		removed, def, err := swap.ConfigUnset(key)
 		if err != nil {
 			c.UI.Error("Error: " + err.Error())
 			return 1
@@ -129,12 +120,11 @@ func (c *ConfigCommand) Run(args []string) int {
 			c.UI.Error(fmt.Sprintf("%s is not set; nothing to do", key))
 			return 0
 		}
-		fresh := settings.Load()
-		c.UI.Output(fmt.Sprintf("%s unset (default: %s)", key, settings.FormatValue(fresh.Get(key))))
+		c.UI.Output(fmt.Sprintf("%s unset (default: %s)", key, swap.FormatSettingValue(def)))
 		return 0
 
-	case "path":
-		c.UI.Output(paths.SettingsPath())
+	case keyPath:
+		c.UI.Output(swap.ConfigPath())
 		return 0
 
 	default:

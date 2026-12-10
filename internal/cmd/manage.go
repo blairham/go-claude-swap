@@ -10,8 +10,7 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/account"
-	"github.com/blairham/go-claude-swap/internal/switcher"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // AddCommand captures the current login as a managed account.
@@ -50,13 +49,12 @@ func (c *AddCommand) Run(args []string) int {
 	if stop {
 		return code
 	}
-	slot, email, err := switcher.Add(opts.Slot, opts.Alias)
+	ref, err := swap.Add(swap.AddOptions{Slot: opts.Slot, Alias: opts.Alias})
 	if err != nil {
 		c.UI.Error("Error: " + err.Error())
 		return 1
 	}
-	c.UI.Output(fmt.Sprintf("Saved Account-%d (%s)", slot, email))
-	wakeEngine()
+	c.UI.Output(fmt.Sprintf("Saved Account-%d (%s)", ref.Slot, ref.Email))
 	return 0
 }
 
@@ -105,7 +103,7 @@ func (c *RemoveCommand) Run(args []string) int {
 			return 0
 		}
 	}
-	r, err := switcher.RemoveAccount(remaining[0])
+	r, err := swap.Remove(remaining[0])
 	if err != nil {
 		c.UI.Error("Error: " + err.Error())
 		return 1
@@ -153,7 +151,7 @@ func (c *DisableCommand) Run(args []string) int {
 		c.UI.Error(c.Help())
 		return 1
 	}
-	slot, email, err := switcher.SetDisabled(args[0], c.Disable)
+	ref, err := swap.SetDisabled(args[0], c.Disable)
 	if err != nil {
 		c.UI.Error("Error: " + err.Error())
 		return 1
@@ -161,13 +159,8 @@ func (c *DisableCommand) Run(args []string) int {
 	state := "enabled"
 	if c.Disable {
 		state = "disabled"
-	} else {
-		// A returned account is a new candidate. A disabled one needs no
-		// wake: the loop drops it on its next tick, and it is never a
-		// reason to switch sooner.
-		wakeEngine()
 	}
-	c.UI.Output(fmt.Sprintf("Account-%d (%s) %s", slot, email, state))
+	c.UI.Output(fmt.Sprintf("Account-%d (%s) %s", ref.Slot, ref.Email, state))
 	return 0
 }
 
@@ -207,7 +200,7 @@ func (c *AliasCommand) Run(args []string) int {
 	}
 	switch {
 	case len(remaining) == 0:
-		seq, err := account.Load()
+		seq, err := swap.LoadRoster()
 		if err != nil {
 			c.UI.Error("Error: " + err.Error())
 			return 1
@@ -220,20 +213,20 @@ func (c *AliasCommand) Run(args []string) int {
 		}
 		return 0
 	case opts.Unset && len(remaining) == 1:
-		slot, email, err := switcher.SetAlias(remaining[0], "")
+		ref, err := swap.SetAlias(remaining[0], "")
 		if err != nil {
 			c.UI.Error("Error: " + err.Error())
 			return 1
 		}
-		c.UI.Output(fmt.Sprintf("Alias removed from Account-%d (%s)", slot, email))
+		c.UI.Output(fmt.Sprintf("Alias removed from Account-%d (%s)", ref.Slot, ref.Email))
 		return 0
 	case len(remaining) == 2:
-		slot, email, err := switcher.SetAlias(remaining[0], remaining[1])
+		ref, err := swap.SetAlias(remaining[0], remaining[1])
 		if err != nil {
 			c.UI.Error("Error: " + err.Error())
 			return 1
 		}
-		c.UI.Output(fmt.Sprintf("Account-%d (%s) aliased as %q", slot, email, remaining[1]))
+		c.UI.Output(fmt.Sprintf("Account-%d (%s) aliased as %q", ref.Slot, ref.Email, remaining[1]))
 		return 0
 	default:
 		c.UI.Error(c.Help())
@@ -271,13 +264,13 @@ func (c *MoveCommand) Run(args []string) int {
 		c.UI.Error("Error: target slot must be a number")
 		return 1
 	}
-	swapped, otherEmail, err := switcher.Move(args[0], target)
+	moved, err := swap.Move(args[0], target)
 	if err != nil {
 		c.UI.Error("Error: " + err.Error())
 		return 1
 	}
-	if swapped {
-		c.UI.Output(fmt.Sprintf("Moved %s to slot %d (swapped with %s)", args[0], target, otherEmail))
+	if moved.Swapped {
+		c.UI.Output(fmt.Sprintf("Moved %s to slot %d (swapped with %s)", args[0], target, moved.OtherEmail))
 	} else {
 		c.UI.Output(fmt.Sprintf("Moved %s to slot %d", args[0], target))
 	}

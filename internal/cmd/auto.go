@@ -12,12 +12,8 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/autoswitch"
 	"github.com/blairham/go-claude-swap/internal/logfile"
-	"github.com/blairham/go-claude-swap/internal/notify"
-	"github.com/blairham/go-claude-swap/internal/paths"
-	"github.com/blairham/go-claude-swap/internal/settings"
-	"github.com/blairham/go-claude-swap/pkg/swapapi"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // AutoCommand runs the auto-switch loop (or a single tick with --once).
@@ -83,7 +79,7 @@ func (c *AutoCommand) Run(args []string) int {
 		return code
 	}
 
-	cfg := autoswitch.ConfigFromSettings()
+	cfg := swap.AutoConfigFromSettings()
 	if opts.Interval > 0 {
 		cfg.Interval = opts.Interval
 	}
@@ -112,40 +108,37 @@ func (c *AutoCommand) Run(args []string) int {
 		out = lf
 	}
 
-	var sink autoswitch.EventSink
+	var sink swap.EventSink
 	if opts.JSON {
-		sink = autoswitch.NewJSONSink(out)
+		sink = swap.NewJSONSink(out)
 	} else {
-		sink = autoswitch.NewHumanSink(out)
+		sink = swap.NewHumanSink(out)
 		// A long-running loop's log is mostly identical below-threshold
 		// ticks; keep only the ones that say something new. JSONL stays
 		// complete: its consumers may treat every poll as a liveness tick.
 		if !opts.Once && !opts.Verbose {
-			sink = autoswitch.NewQuietSink(sink, autoswitch.DefaultHeartbeat)
+			sink = swap.NewQuietSink(sink, swap.DefaultHeartbeat)
 		}
 	}
 
 	// Outermost, so it sees the polls QuietSink drops: recovery is read
 	// from them.
-	sink = autoswitch.NewNotifySink(sink, settings.Load().String("autoswitch.notify"), notify.Desktop())
-
+	auto := swap.NewAuto(cfg, swap.AutoOptions{Sink: swap.NewNotifySink(sink)})
 	if opts.Once {
-		return int(autoswitch.NewEngine(cfg, sink).RunOnce())
+		return int(auto.RunOnce())
 	}
 
 	// Loop mode serves the gRPC control API on a unix socket so the TUI can
 	// see status, follow events, and stay store-only while we fetch.
-	bcast := swapapi.NewBroadcast(sink)
-	engine := autoswitch.NewEngine(cfg, bcast)
-	if srv, serr := swapapi.Serve(paths.SocketPath(), engine, bcast, Version); serr != nil {
+	if serr := auto.Serve(Version); serr != nil {
 		c.UI.Warn("control API unavailable (" + serr.Error() + "); continuing without it")
 	} else {
-		defer srv.Stop()
+		defer auto.Close()
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := engine.Run(ctx); err != nil && ctx.Err() == nil {
+	if err := auto.Run(ctx); err != nil && ctx.Err() == nil {
 		c.UI.Error("Error: " + err.Error())
 		return 1
 	}

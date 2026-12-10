@@ -12,15 +12,14 @@ import (
 
 	"github.com/blairham/go-claude-swap/internal/paths"
 	"github.com/blairham/go-claude-swap/internal/switcher"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // countWakes replaces the control-socket wake with a counter.
 func countWakes(t *testing.T) *int {
 	t.Helper()
 	n := 0
-	old := wakeEngine
-	wakeEngine = func() { n++ }
-	t.Cleanup(func() { wakeEngine = old })
+	t.Cleanup(swap.SetWaker(func() { n++ }))
 	return &n
 }
 

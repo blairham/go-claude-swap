@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/blairham/go-claude-swap/internal/account"
@@ -113,6 +114,33 @@ type Engine struct {
 	// known), set by emitPoll so the no-switch line can say it too.
 	activeCause string
 	burn        burnTracker // the active account's recent measurements
+
+	// latest holds the most recent tick's snapshots for LatestSnapshots;
+	// the only Engine state read from other goroutines besides wakeCh.
+	latestMu sync.Mutex
+	latest   []switcher.Snapshot
+	latestAt time.Time
+}
+
+// LatestSnapshots returns the snapshots the most recent tick collected and
+// when it collected them; (nil, zero) before the first tick. Safe from any
+// goroutine. The slice is a copy, but its Account and Usage pointers are
+// shared with the engine and must be treated as read-only.
+func (e *Engine) LatestSnapshots() ([]switcher.Snapshot, time.Time) {
+	e.latestMu.Lock()
+	defer e.latestMu.Unlock()
+	if e.latest == nil {
+		return nil, e.latestAt
+	}
+	return append([]switcher.Snapshot(nil), e.latest...), e.latestAt
+}
+
+// recordSnapshots publishes a tick's snapshots for LatestSnapshots.
+func (e *Engine) recordSnapshots(snaps []switcher.Snapshot, at time.Time) {
+	cp := append(make([]switcher.Snapshot, 0, len(snaps)), snaps...)
+	e.latestMu.Lock()
+	e.latest, e.latestAt = cp, at
+	e.latestMu.Unlock()
 }
 
 // NewEngine builds an Engine over cfg and sink, emitting a config-warning
@@ -202,6 +230,7 @@ func (e *Engine) tick() tickResult {
 
 	coll := &switcher.Collector{Client: e.Client, Models: e.models, Threshold: e.Threshold}
 	snaps := coll.Collect(seq)
+	e.recordSnapshots(snaps, time.Now())
 
 	head := make(map[string]*float64, len(snaps))
 	var active *switcher.Snapshot

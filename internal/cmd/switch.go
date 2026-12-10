@@ -8,7 +8,7 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/switcher"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // SwitchCommand rotates to the next account or activates a specific one.
@@ -60,14 +60,14 @@ func (c *SwitchCommand) Run(args []string) int {
 		return code
 	}
 
-	var res *switcher.Result
+	var res *swap.Result
 	var err error
 	strategy := "rotation"
 	if len(remaining) > 0 {
 		strategy = "direct"
-		res, err = switcher.SwitchTo(remaining[0], opts.Force)
+		res, err = swap.Switch(remaining[0], swap.SwitchOptions{Force: opts.Force})
 	} else {
-		res, err = switcher.Rotate()
+		res, err = swap.Rotate(swap.RotateOptions{})
 	}
 	if err != nil {
 		if opts.JSON {

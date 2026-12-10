@@ -10,9 +10,7 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/go-claude-swap/internal/account"
-	"github.com/blairham/go-claude-swap/internal/settings"
-	"github.com/blairham/go-claude-swap/internal/switcher"
+	"github.com/blairham/go-claude-swap/pkg/swap"
 )
 
 // ListCommand shows every managed account with usage.
@@ -58,7 +56,7 @@ func (c *ListCommand) Run(args []string) int {
 		return 1
 	}
 
-	seq, err := account.Load()
+	seq, snaps, err := swap.List(swap.UsageOptions{})
 	if err != nil {
 		if opts.JSON {
 			return jsonError(c.UI, "ConfigError", err)
@@ -66,9 +64,6 @@ func (c *ListCommand) Run(args []string) int {
 		c.UI.Error("Error: " + err.Error())
 		return 1
 	}
-
-	col := &switcher.Collector{Models: settings.Load().ResolvedModels()}
-	snaps := col.Collect(seq)
 	now := time.Now()
 
 	if opts.JSON {
@@ -116,7 +111,7 @@ func (c *ListCommand) Run(args []string) int {
 			c.UI.Output("     └ " + note)
 		}
 		if opts.TokenStatus {
-			for _, l := range switcher.TokenStatusLines(s, now) {
+			for _, l := range swap.TokenStatusLines(s, now) {
 				c.UI.Output("     • " + l)
 			}
 		}
@@ -125,15 +120,15 @@ func (c *ListCommand) Run(args []string) int {
 	return 0
 }
 
-func (c *ListCommand) runJSON(seq *account.Sequence, snaps []switcher.Snapshot, now time.Time) int {
+func (c *ListCommand) runJSON(seq *swap.Roster, snaps []swap.Snapshot, now time.Time) int {
 	accounts := []map[string]any{}
 	for _, s := range snaps {
 		a := s.Account
 		row := map[string]any{
-			"number":           s.Slot,
-			"email":            a.Email,
+			keyNumber:          s.Slot,
+			keyEmail:           a.Email,
 			"organizationName": a.OrganizationName,
-			"organizationUuid": a.OrganizationUUID,
+			keyOrgUUID:         a.OrganizationUUID,
 			"isOrganization":   a.OrganizationUUID != "",
 			"active":           s.Active,
 			"usageStatus":      statusJSON(s.Status),
@@ -165,6 +160,6 @@ func (c *ListCommand) runJSON(seq *account.Sequence, snaps []switcher.Snapshot, 
 	return printJSON(c.UI, doc)
 }
 
-func statusJSON(s switcher.UsageStatus) string {
+func statusJSON(s swap.UsageStatus) string {
 	return string(s)
 }

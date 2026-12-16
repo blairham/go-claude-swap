@@ -106,6 +106,9 @@ homebrew_bottles:
     homepage: https://github.com/blairham/go-claude-swap
     description: Multi-account manager for Claude Code (Go rewrite of claude-swap)
     license: Apache-2.0
+    # Bottles live on ghcr.io, so Homebrew reads their manifests.
+    bottles:
+      github_packages: blairham/go-claude-swap
     # A prerelease does not move the formula.
     skip_upload: auto
     service: |

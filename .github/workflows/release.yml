@@ -75,7 +75,7 @@ jobs:
       snapshot: ${{ inputs.dry-run == true }}
       # blairham/goreleaser at goreleaser/goreleaser#7342's head (branch homebrew-bottles,
       # 2026-12-16), for homebrew_bottles.
-      goreleaser-ref: d60769db7ebf6e51a45552c1bc9d84a81a9d672c
+      goreleaser-ref: 5463631fcd3f22f34fc43f3fa39c2755e64460f7
     secrets:
       # A token with contents:write on blairham/homebrew-tap.
       HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}

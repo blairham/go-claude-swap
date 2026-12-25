@@ -14,6 +14,13 @@ release-please writes each section from the Conventional Commit titles of
 the pull requests it carries (see CONTRIBUTING.md); edit a title, not this
 file.
 
+## [0.8.0](https://github.com/blairham/go-claude-swap/compare/v0.7.0...v0.8.0) (2026-12-25)
+
+
+### Added
+
+* **release:** host the homebrew bottles on GitHub Packages ([#149](https://github.com/blairham/go-claude-swap/issues/149)) ([d43b84d](https://github.com/blairham/go-claude-swap/commit/d43b84d1cedc1de2fb9eb5e205ce6dd88eba61b2))
+
 ## [0.7.0](https://github.com/blairham/go-claude-swap/compare/v0.6.0...v0.7.0) (2026-12-10)
 
 

@@ -1,6 +1,6 @@
 module github.com/blairham/go-claude-swap
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/charmbracelet/bubbletea v1.3.10
